@@ -1,1 +1,899 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>OMR Checker — Neuron Academy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;500;600;700&family=Exo+2:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+<script async src="https://docs.opencv.org/4.8.0/opencv.js" onload="onOpenCvReady();" type="text/javascript"></script>
 
+<style>
+  :root {
+    --pink: #f72585;
+    --pink-light: #ff6eb4;
+    --pink-dark: #c2185b;
+    --magenta: #b5179e;
+    --purple: #7209b7;
+    --bg-light: #fce4ec;
+    --bg-dark: #0d0014;
+    --glass-light: rgba(255,255,255,0.55);
+    --glass-dark: rgba(255,255,255,0.06);
+    --border-light: rgba(247,37,133,0.25);
+    --border-dark: rgba(247,37,133,0.35);
+    --text-light: #1a0024;
+    --text-dark: #f8e8ff;
+    --sub-light: #6b1a6b;
+    --sub-dark: #d4a6e8;
+    --card-shadow-light: 0 8px 32px rgba(247,37,133,0.15), 0 2px 8px rgba(0,0,0,0.08);
+    --card-shadow-dark: 0 8px 40px rgba(247,37,133,0.18), 0 2px 12px rgba(0,0,0,0.5);
+    --correct: #06d6a0;
+    --wrong: #ef233c;
+    --skip: #ffd166;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: var(--bg-dark);
+      --glass: var(--glass-dark);
+      --border: var(--border-dark);
+      --text: var(--text-dark);
+      --sub: var(--sub-dark);
+      --card-shadow: var(--card-shadow-dark);
+      --mesh1: #2d0040;
+      --mesh2: #0d0025;
+      --mesh3: #1a0030;
+    }
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: var(--bg-light);
+      --glass: var(--glass-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --sub: var(--sub-light);
+      --card-shadow: var(--card-shadow-light);
+      --mesh1: #fce4ec;
+      --mesh2: #f8bbd0;
+      --mesh3: #fff0f5;
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Hind Siliguri', 'Exo 2', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100dvh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* Animated mesh background */
+  .bg-mesh {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse 80% 60% at 20% 10%, var(--mesh1) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 70% at 80% 80%, var(--mesh2) 0%, transparent 55%),
+      radial-gradient(ellipse 40% 50% at 50% 50%, var(--mesh3) 0%, transparent 60%),
+      var(--bg);
+    animation: meshPulse 12s ease-in-out infinite alternate;
+  }
+  @keyframes meshPulse {
+    0%   { filter: hue-rotate(0deg) brightness(1); }
+    50%  { filter: hue-rotate(15deg) brightness(1.05); }
+    100% { filter: hue-rotate(-10deg) brightness(0.97); }
+  }
+
+  .bg-orb {
+    position: fixed; border-radius: 50%; filter: blur(70px); pointer-events: none; z-index: 0;
+    animation: orbFloat 8s ease-in-out infinite alternate;
+  }
+  .bg-orb.o1 { width: 320px; height: 320px; top: -80px; left: -80px; background: rgba(247,37,133,0.18); animation-delay: 0s; }
+  .bg-orb.o2 { width: 240px; height: 240px; bottom: 60px; right: -60px; background: rgba(114,9,183,0.15); animation-delay: -3s; }
+  .bg-orb.o3 { width: 160px; height: 160px; top: 50%; left: 60%; background: rgba(247,37,133,0.1); animation-delay: -5s; }
+  @keyframes orbFloat {
+    0%   { transform: translate(0,0) scale(1); }
+    50%  { transform: translate(20px,-30px) scale(1.1); }
+    100% { transform: translate(-15px,20px) scale(0.95); }
+  }
+
+  /* Layout */
+  .app { position: relative; z-index: 1; min-height: 100dvh; display: flex; flex-direction: column; }
+
+  /* Header */
+  header {
+    background: var(--glass);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border-bottom: 1.5px solid var(--border);
+    padding: 16px 20px 12px;
+    box-shadow: 0 4px 24px rgba(247,37,133,0.1);
+    position: sticky; top: 0; z-index: 100;
+  }
+  .header-inner { max-width: 540px; margin: 0 auto; display: flex; align-items: center; gap: 14px; }
+  .logo-ring {
+    width: 52px; height: 52px; border-radius: 50%; flex-shrink: 0;
+    background: linear-gradient(135deg, var(--pink), var(--purple));
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 3px rgba(247,37,133,0.3), 0 4px 16px rgba(247,37,133,0.4);
+    animation: logoPulse 3s ease-in-out infinite;
+    font-size: 24px;
+  }
+  @keyframes logoPulse {
+    0%,100% { box-shadow: 0 0 0 3px rgba(247,37,133,0.3), 0 4px 16px rgba(247,37,133,0.4); }
+    50%      { box-shadow: 0 0 0 6px rgba(247,37,133,0.15), 0 4px 24px rgba(247,37,133,0.6); }
+  }
+  .header-text { flex: 1; }
+  .academy-name { font-family: 'Exo 2', sans-serif; font-weight: 800; font-size: 17px; color: var(--pink); letter-spacing: 0.5px; line-height: 1.2; }
+  .academy-sub { font-size: 11px; color: var(--sub); line-height: 1.4; margin-top: 2px; }
+  .teacher-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: linear-gradient(90deg, var(--pink), var(--magenta));
+    color: #fff; font-size: 10px; font-weight: 600; letter-spacing: 0.5px;
+    padding: 3px 9px; border-radius: 20px; margin-top: 5px;
+  }
+
+  /* Glass card */
+  .card {
+    background: var(--glass);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    border: 1.5px solid var(--border);
+    border-radius: 20px;
+    box-shadow: var(--card-shadow);
+    padding: 22px 20px;
+    margin: 0 auto;
+    width: 100%; max-width: 540px;
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+  }
+
+  main { flex: 1; padding: 20px 16px 32px; }
+
+  /* Screens */
+  .screen { display: none; animation: fadeUp 0.4s ease both; }
+  .screen.active { display: block; }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(24px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Screen 1: Setup */
+  .section-title {
+    font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 16px;
+    color: var(--pink); margin-bottom: 16px; display: flex; align-items: center; gap: 8px;
+  }
+  .section-title::after {
+    content: ''; flex: 1; height: 1.5px;
+    background: linear-gradient(90deg, var(--pink), transparent);
+    border-radius: 2px;
+  }
+
+  .q-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px; margin-bottom: 20px;
+  }
+  .q-item { display: flex; flex-direction: column; gap: 5px; }
+  .q-label {
+    font-size: 11px; font-weight: 600; color: var(--sub); text-transform: uppercase; letter-spacing: 0.5px;
+  }
+  .q-options { display: flex; gap: 4px; }
+  .opt-btn {
+    flex: 1; padding: 8px 4px; border-radius: 8px; border: 1.5px solid var(--border);
+    background: transparent; color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: all 0.2s ease;
+    backdrop-filter: blur(8px);
+  }
+  .opt-btn:hover { border-color: var(--pink-light); color: var(--pink-light); }
+  .opt-btn.selected {
+    background: linear-gradient(135deg, var(--pink), var(--magenta));
+    border-color: var(--pink); color: #fff;
+    box-shadow: 0 2px 12px rgba(247,37,133,0.4);
+    transform: translateY(-1px);
+  }
+
+  /* Buttons */
+  .btn-primary {
+    width: 100%; padding: 16px; border-radius: 14px; border: none; cursor: pointer;
+    font-family: 'Exo 2', sans-serif; font-size: 16px; font-weight: 700; letter-spacing: 0.5px;
+    background: linear-gradient(135deg, var(--pink) 0%, var(--magenta) 50%, var(--purple) 100%);
+    color: #fff; box-shadow: 0 4px 20px rgba(247,37,133,0.45);
+    transition: all 0.25s ease; position: relative; overflow: hidden;
+  }
+  .btn-primary::before {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(135deg, rgba(255,255,255,0.2), transparent);
+    opacity: 0; transition: opacity 0.2s;
+  }
+  .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 6px 28px rgba(247,37,133,0.55); }
+  .btn-primary:hover::before { opacity: 1; }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  .btn-secondary {
+    padding: 10px 20px; border-radius: 10px;
+    border: 1.5px solid var(--border); background: transparent;
+    color: var(--text); font-family: inherit; font-size: 14px; font-weight: 600;
+    cursor: pointer; transition: all 0.2s ease;
+  }
+  .btn-secondary:hover { border-color: var(--pink); color: var(--pink); }
+
+  /* Progress bar */
+  .progress-wrap { margin-bottom: 16px; }
+  .progress-info { display: flex; justify-content: space-between; font-size: 12px; color: var(--sub); margin-bottom: 6px; }
+  .progress-bar { height: 5px; border-radius: 10px; background: rgba(247,37,133,0.15); overflow: hidden; }
+  .progress-fill {
+    height: 100%; border-radius: 10px;
+    background: linear-gradient(90deg, var(--pink), var(--magenta));
+    transition: width 0.4s ease; box-shadow: 0 0 8px rgba(247,37,133,0.5);
+  }
+
+  /* Screen 2: Scanner */
+  .scanner-wrap {
+    position: relative; border-radius: 18px; overflow: hidden;
+    border: 2px solid var(--border); box-shadow: var(--card-shadow);
+    background: #000; aspect-ratio: 4/3; margin-bottom: 16px;
+  }
+  #cameraFeed {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  #overlayCanvas {
+    position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  }
+
+  /* Scan frame overlay */
+  .scan-frame {
+    position: absolute; inset: 15%; pointer-events: none;
+    border: 2px solid var(--pink); border-radius: 8px;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.35);
+  }
+  .scan-corner {
+    position: absolute; width: 22px; height: 22px;
+    border-color: var(--pink); border-style: solid; border-width: 3px;
+  }
+  .scan-corner.tl { top: -2px; left: -2px; border-right: none; border-bottom: none; border-radius: 6px 0 0 0; }
+  .scan-corner.tr { top: -2px; right: -2px; border-left: none; border-bottom: none; border-radius: 0 6px 0 0; }
+  .scan-corner.bl { bottom: -2px; left: -2px; border-right: none; border-top: none; border-radius: 0 0 0 6px; }
+  .scan-corner.br { bottom: -2px; right: -2px; border-left: none; border-top: none; border-radius: 0 0 6px 0; }
+  .scan-line {
+    position: absolute; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--pink), var(--pink-light), var(--pink), transparent);
+    animation: scanLine 2s linear infinite; top: 0;
+    box-shadow: 0 0 8px var(--pink);
+  }
+  @keyframes scanLine {
+    0%   { top: 0; opacity: 1; }
+    90%  { opacity: 1; }
+    100% { top: 100%; opacity: 0; }
+  }
+
+  /* Live result chips */
+  .live-stats {
+    display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;
+  }
+  .stat-chip {
+    flex: 1; min-width: 80px; border-radius: 14px; padding: 12px 10px;
+    background: var(--glass); border: 1.5px solid var(--border);
+    backdrop-filter: blur(12px); text-align: center;
+    box-shadow: var(--card-shadow);
+  }
+  .stat-chip .chip-val { font-family: 'Exo 2', sans-serif; font-size: 26px; font-weight: 800; line-height: 1; }
+  .stat-chip .chip-lbl { font-size: 11px; color: var(--sub); margin-top: 3px; font-weight: 500; }
+  .chip-correct .chip-val { color: var(--correct); }
+  .chip-wrong .chip-val { color: var(--wrong); }
+  .chip-skip .chip-val { color: var(--skip); }
+  .chip-total .chip-val { color: var(--pink); }
+
+  /* Manual result entry (fallback) */
+  .manual-wrap { margin-top: 16px; }
+  .manual-title { font-size: 13px; color: var(--sub); margin-bottom: 10px; text-align: center; }
+  .manual-grid {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 14px;
+  }
+  .student-q {
+    border-radius: 10px; overflow: hidden; border: 1.5px solid var(--border);
+  }
+  .student-q-label { font-size: 9px; color: var(--sub); text-align: center; padding: 3px; font-weight: 600; background: rgba(247,37,133,0.07); }
+  .student-opts { display: grid; grid-template-columns: repeat(4,1fr); }
+  .s-opt {
+    padding: 6px 2px; text-align: center; font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.15s ease; color: var(--text);
+    border-right: 1px solid var(--border);
+  }
+  .s-opt:last-child { border-right: none; }
+  .s-opt:hover { background: rgba(247,37,133,0.1); }
+  .s-opt.correct { background: rgba(6,214,160,0.25); color: var(--correct); }
+  .s-opt.wrong   { background: rgba(239,35,60,0.2);  color: var(--wrong); }
+  .s-opt.selected-s { background: rgba(247,37,133,0.15); color: var(--pink); }
+
+  /* Result screen */
+  .result-header { text-align: center; margin-bottom: 20px; }
+  .result-circle {
+    width: 120px; height: 120px; border-radius: 50%; margin: 0 auto 16px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: conic-gradient(var(--pink) calc(var(--pct) * 1%), rgba(247,37,133,0.1) 0%);
+    box-shadow: 0 0 0 6px rgba(247,37,133,0.15), 0 4px 24px rgba(247,37,133,0.4);
+    animation: resultPop 0.6s cubic-bezier(0.34,1.56,0.64,1) both;
+    position: relative;
+  }
+  .result-circle::before {
+    content: ''; position: absolute; inset: 8px; border-radius: 50%;
+    background: var(--glass); backdrop-filter: blur(16px);
+  }
+  .result-circle > * { position: relative; z-index: 1; }
+  @keyframes resultPop { from { transform: scale(0.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .result-pct { font-family: 'Exo 2', sans-serif; font-size: 28px; font-weight: 800; color: var(--pink); }
+  .result-grade { font-size: 11px; color: var(--sub); }
+
+  .grade-badge {
+    display: inline-block; padding: 6px 18px; border-radius: 30px;
+    font-family: 'Exo 2', sans-serif; font-weight: 700; font-size: 15px; letter-spacing: 1px;
+    background: linear-gradient(135deg, var(--pink), var(--purple));
+    color: #fff; box-shadow: 0 3px 12px rgba(247,37,133,0.35);
+    margin-bottom: 12px;
+  }
+  .result-details { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .r-detail {
+    flex: 1; min-width: 90px; border-radius: 14px; padding: 14px 10px; text-align: center;
+    background: var(--glass); border: 1.5px solid var(--border); backdrop-filter: blur(12px);
+  }
+  .r-detail .d-val { font-family: 'Exo 2', sans-serif; font-size: 22px; font-weight: 800; }
+  .r-detail .d-lbl { font-size: 11px; color: var(--sub); margin-top: 3px; }
+  .d-correct { color: var(--correct); }
+  .d-wrong   { color: var(--wrong); }
+  .d-skip    { color: var(--skip); }
+
+  /* Answer review */
+  .answer-review { margin-top: 16px; }
+  .review-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px,1fr)); gap: 6px; }
+  .r-item {
+    border-radius: 10px; padding: 8px 4px; text-align: center;
+    border: 1.5px solid transparent; font-size: 11px;
+  }
+  .r-item .r-num { font-size: 9px; color: var(--sub); }
+  .r-item .r-ans { font-weight: 700; font-size: 13px; }
+  .r-item.r-correct { background: rgba(6,214,160,0.15); border-color: rgba(6,214,160,0.4); }
+  .r-item.r-correct .r-ans { color: var(--correct); }
+  .r-item.r-wrong { background: rgba(239,35,60,0.12); border-color: rgba(239,35,60,0.35); }
+  .r-item.r-wrong .r-ans { color: var(--wrong); }
+  .r-item.r-skip { background: rgba(255,209,102,0.12); border-color: rgba(255,209,102,0.35); }
+  .r-item.r-skip .r-ans { color: var(--skip); }
+
+  /* Step nav */
+  .step-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .step-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: rgba(247,37,133,0.25); transition: all 0.3s ease;
+  }
+  .step-dot.active { background: var(--pink); box-shadow: 0 0 8px var(--pink); width: 28px; border-radius: 5px; }
+  .step-title { font-family: 'Exo 2', sans-serif; font-size: 13px; font-weight: 600; color: var(--sub); margin-left: auto; }
+
+  /* Status bar */
+  .status-bar {
+    padding: 8px 14px; border-radius: 10px; font-size: 12px; font-weight: 500;
+    display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+  }
+  .status-bar.info { background: rgba(247,37,133,0.1); border: 1px solid rgba(247,37,133,0.25); color: var(--pink); }
+  .status-bar.warning { background: rgba(255,209,102,0.12); border: 1px solid rgba(255,209,102,0.35); color: var(--skip); }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: blink 1s infinite; flex-shrink: 0; }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  /* Toast */
+  #toast {
+    position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: linear-gradient(135deg, var(--pink), var(--magenta));
+    color: #fff; padding: 12px 22px; border-radius: 30px; font-size: 13px; font-weight: 600;
+    z-index: 999; transition: transform 0.35s cubic-bezier(0.34,1.56,0.64,1), opacity 0.3s;
+    opacity: 0; box-shadow: 0 4px 20px rgba(247,37,133,0.5); max-width: 90vw; text-align: center;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+  /* CV status */
+  #cvStatus {
+    text-align: center; font-size: 11px; color: var(--sub); padding: 4px;
+  }
+
+  /* Utility */
+  .mt-12 { margin-top: 12px; }
+  .mt-16 { margin-top: 16px; }
+  .flex-row { display: flex; gap: 10px; }
+  .text-center { text-align: center; }
+  .divider { height: 1px; background: var(--border); margin: 14px 0; border-radius: 2px; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(247,37,133,0.3); border-radius: 10px; }
+</style>
+</head>
+<body>
+<div class="bg-mesh"></div>
+<div class="bg-orb o1"></div>
+<div class="bg-orb o2"></div>
+<div class="bg-orb o3"></div>
+
+<div class="app">
+  <!-- HEADER -->
+  <header>
+    <div class="header-inner">
+      <div class="logo-ring">🧠</div>
+      <div class="header-text">
+        <div class="academy-name">NEURON ACADEMY</div>
+        <div class="academy-sub">নাগলা বাস স্ট্যান্ড দক্ষিণ রোড, হালুয়াঘাট, ময়মনসিংহ</div>
+        <div class="teacher-badge">👨‍🏫 মোঃ আশরাফুল ইসলাম, M.S.C</div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- SCREEN 1: ANSWER KEY SETUP -->
+    <div id="screen1" class="screen active">
+      <div class="card">
+        <div class="step-nav">
+          <div class="step-dot active"></div>
+          <div class="step-dot"></div>
+          <div class="step-dot"></div>
+          <span class="step-title">ধাপ ১ / ৩ — উত্তর সেটআপ</span>
+        </div>
+
+        <div class="section-title">📋 সঠিক উত্তর (Answer Key)</div>
+
+        <div class="progress-wrap">
+          <div class="progress-info">
+            <span>পূরণ করা হয়েছে</span>
+            <span id="fillCount">0 / 30</span>
+          </div>
+          <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+        </div>
+
+        <div class="q-grid" id="answerKeyGrid"></div>
+
+        <div class="flex-row mt-12">
+          <button class="btn-secondary" onclick="clearAll()">🔄 মুছুন</button>
+          <button class="btn-primary" id="startBtn" onclick="goToScanner()" disabled>
+            📷 স্ক্যানার শুরু করুন →
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCREEN 2: SCANNER -->
+    <div id="screen2" class="screen">
+      <div class="card">
+        <div class="step-nav">
+          <div class="step-dot"></div>
+          <div class="step-dot active"></div>
+          <div class="step-dot"></div>
+          <span class="step-title">ধাপ ২ / ৩ — স্ক্যানার</span>
+        </div>
+        <div id="cvStatus">OpenCV.js লোড হচ্ছে...</div>
+
+        <div class="status-bar info" id="scanStatus">
+          <span class="status-dot"></span>
+          OMR শিটটি ক্যামেরার সামনে ধরুন
+        </div>
+
+        <div class="scanner-wrap">
+          <video id="cameraFeed" autoplay playsinline muted></video>
+          <canvas id="overlayCanvas"></canvas>
+          <div class="scan-frame">
+            <div class="scan-corner tl"></div>
+            <div class="scan-corner tr"></div>
+            <div class="scan-corner bl"></div>
+            <div class="scan-corner br"></div>
+            <div class="scan-line"></div>
+          </div>
+        </div>
+
+        <div class="live-stats">
+          <div class="stat-chip chip-correct">
+            <div class="chip-val" id="liveCorrect">—</div>
+            <div class="chip-lbl">✅ সঠিক</div>
+          </div>
+          <div class="stat-chip chip-wrong">
+            <div class="chip-val" id="liveWrong">—</div>
+            <div class="chip-lbl">❌ ভুল</div>
+          </div>
+          <div class="stat-chip chip-skip">
+            <div class="chip-val" id="liveSkip">—</div>
+            <div class="chip-lbl">⬜ বাদ</div>
+          </div>
+          <div class="stat-chip chip-total">
+            <div class="chip-val" id="liveScore">—</div>
+            <div class="chip-lbl">📊 স্কোর</div>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+        <p class="manual-title">📝 অথবা শিক্ষার্থীর উত্তর ম্যানুয়ালি দিন</p>
+        <div class="manual-grid" id="studentAnswerGrid"></div>
+
+        <div class="flex-row mt-12">
+          <button class="btn-secondary" onclick="goBack()">← পিছনে</button>
+          <button class="btn-primary" onclick="computeResult()">📊 ফলাফল দেখুন →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCREEN 3: RESULT -->
+    <div id="screen3" class="screen">
+      <div class="card">
+        <div class="step-nav">
+          <div class="step-dot"></div>
+          <div class="step-dot"></div>
+          <div class="step-dot active"></div>
+          <span class="step-title">ধাপ ৩ / ৩ — ফলাফল</span>
+        </div>
+
+        <div class="result-header">
+          <div class="result-circle" id="resultCircle" style="--pct:0">
+            <div class="result-pct" id="resultPct">0%</div>
+            <div class="result-grade" id="resultGradeSmall">GPA</div>
+          </div>
+          <div class="grade-badge" id="resultGrade">—</div>
+          <div style="font-size:13px; color:var(--sub)" id="resultMsg">—</div>
+        </div>
+
+        <div class="result-details">
+          <div class="r-detail">
+            <div class="d-val d-correct" id="r-correct">0</div>
+            <div class="d-lbl">✅ সঠিক</div>
+          </div>
+          <div class="r-detail">
+            <div class="d-val d-wrong" id="r-wrong">0</div>
+            <div class="d-lbl">❌ ভুল</div>
+          </div>
+          <div class="r-detail">
+            <div class="d-val d-skip" id="r-skip">0</div>
+            <div class="d-lbl">⬜ বাদ</div>
+          </div>
+          <div class="r-detail">
+            <div class="d-val" style="color:var(--pink)" id="r-total">0</div>
+            <div class="d-lbl">📋 মোট</div>
+          </div>
+        </div>
+
+        <div class="answer-review mt-16">
+          <div class="section-title">🔍 উত্তর পর্যালোচনা</div>
+          <div class="review-grid" id="reviewGrid"></div>
+        </div>
+
+        <div class="flex-row mt-16">
+          <button class="btn-secondary" onclick="goBack2()">← পিছনে</button>
+          <button class="btn-primary" onclick="newStudent()">👤 নতুন শিক্ষার্থী →</button>
+        </div>
+
+        <div class="mt-12 text-center" style="font-size:11px; color:var(--sub)">
+          🏫 Neuron Academy OMR Checker &nbsp;|&nbsp; হালুয়াঘাট
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// =================== STATE ===================
+const TOTAL = 30;
+const OPTIONS = ['ক','খ','গ','ঘ'];
+let answerKey = new Array(TOTAL).fill(null);
+let studentAnswers = new Array(TOTAL).fill(null);
+let stream = null;
+let cvReady = false;
+let scanInterval = null;
+
+// =================== OPENCV ===================
+function onOpenCvReady() {
+  cvReady = true;
+  document.getElementById('cvStatus').textContent = '✅ OpenCV.js প্রস্তুত';
+}
+
+// =================== BUILD GRIDS ===================
+function buildAnswerKeyGrid() {
+  const grid = document.getElementById('answerKeyGrid');
+  grid.innerHTML = '';
+  for (let i = 0; i < TOTAL; i++) {
+    const item = document.createElement('div');
+    item.className = 'q-item';
+    const label = document.createElement('div');
+    label.className = 'q-label';
+    label.textContent = `প্র ${i + 1}`;
+    const opts = document.createElement('div');
+    opts.className = 'q-options';
+    OPTIONS.forEach((opt, j) => {
+      const btn = document.createElement('button');
+      btn.className = 'opt-btn' + (answerKey[i] === j ? ' selected' : '');
+      btn.textContent = opt;
+      btn.onclick = () => selectAnswer(i, j);
+      opts.appendChild(btn);
+    });
+    item.appendChild(label);
+    item.appendChild(opts);
+    grid.appendChild(item);
+  }
+}
+
+function buildStudentGrid() {
+  const grid = document.getElementById('studentAnswerGrid');
+  grid.innerHTML = '';
+  for (let i = 0; i < TOTAL; i++) {
+    const item = document.createElement('div');
+    item.className = 'student-q';
+    const lbl = document.createElement('div');
+    lbl.className = 'student-q-label';
+    lbl.textContent = `${i + 1}`;
+    const opts = document.createElement('div');
+    opts.className = 'student-opts';
+    OPTIONS.forEach((opt, j) => {
+      const btn = document.createElement('div');
+      btn.className = 's-opt';
+      btn.textContent = opt;
+      btn.dataset.q = i;
+      btn.dataset.a = j;
+      btn.onclick = () => selectStudentAnswer(i, j);
+      opts.appendChild(btn);
+    });
+    item.appendChild(lbl);
+    item.appendChild(opts);
+    grid.appendChild(item);
+  }
+}
+
+// =================== ANSWER KEY LOGIC ===================
+function selectAnswer(q, a) {
+  answerKey[q] = a;
+  updateProgress();
+  buildAnswerKeyGrid();
+}
+
+function updateProgress() {
+  const filled = answerKey.filter(x => x !== null).length;
+  document.getElementById('fillCount').textContent = `${filled} / ${TOTAL}`;
+  document.getElementById('progressFill').style.width = `${(filled / TOTAL) * 100}%`;
+  document.getElementById('startBtn').disabled = filled < TOTAL;
+}
+
+function clearAll() {
+  answerKey = new Array(TOTAL).fill(null);
+  studentAnswers = new Array(TOTAL).fill(null);
+  buildAnswerKeyGrid();
+  updateProgress();
+  showToast('সব মুছে দেওয়া হয়েছে');
+}
+
+// =================== STUDENT ANSWERS ===================
+function selectStudentAnswer(q, a) {
+  studentAnswers[q] = a;
+  updateStudentGrid();
+  updateLiveStats();
+}
+
+function updateStudentGrid() {
+  const items = document.querySelectorAll('.s-opt');
+  items.forEach(btn => {
+    const q = +btn.dataset.q;
+    const a = +btn.dataset.a;
+    btn.className = 's-opt';
+    if (studentAnswers[q] === a) {
+      if (answerKey[q] === a) btn.classList.add('correct');
+      else btn.classList.add('wrong');
+    }
+  });
+}
+
+function updateLiveStats() {
+  let correct = 0, wrong = 0, skip = 0;
+  for (let i = 0; i < TOTAL; i++) {
+    if (studentAnswers[i] === null) skip++;
+    else if (studentAnswers[i] === answerKey[i]) correct++;
+    else wrong++;
+  }
+  document.getElementById('liveCorrect').textContent = correct;
+  document.getElementById('liveWrong').textContent = wrong;
+  document.getElementById('liveSkip').textContent = skip;
+  const pct = Math.round((correct / TOTAL) * 100);
+  document.getElementById('liveScore').textContent = pct + '%';
+}
+
+// =================== NAVIGATION ===================
+function goToScanner() {
+  if (answerKey.includes(null)) { showToast('⚠️ সব প্রশ্নের উত্তর দিন'); return; }
+  studentAnswers = new Array(TOTAL).fill(null);
+  showScreen('screen2');
+  buildStudentGrid();
+  startCamera();
+}
+
+function goBack() {
+  stopCamera();
+  showScreen('screen1');
+}
+
+function goBack2() {
+  showScreen('screen2');
+}
+
+function newStudent() {
+  studentAnswers = new Array(TOTAL).fill(null);
+  buildStudentGrid();
+  updateLiveStats();
+  showScreen('screen2');
+  startCamera();
+}
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  window.scrollTo(0, 0);
+}
+
+// =================== CAMERA ===================
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    const video = document.getElementById('cameraFeed');
+    video.srcObject = stream;
+    video.onloadedmetadata = () => {
+      const canvas = document.getElementById('overlayCanvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      if (cvReady) startOMRScan();
+    };
+    document.getElementById('scanStatus').innerHTML = '<span class="status-dot"></span> ক্যামেরা চালু — OMR শিট ধরুন';
+  } catch (e) {
+    document.getElementById('scanStatus').innerHTML = '<span class="status-dot"></span> ক্যামেরা চালু হয়নি — ম্যানুয়াল মোড ব্যবহার করুন';
+    document.getElementById('scanStatus').className = 'status-bar warning';
+    showToast('📷 ক্যামেরা চালু করতে পারেনি');
+  }
+}
+
+function stopCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (scanInterval) { clearInterval(scanInterval); scanInterval = null; }
+}
+
+// =================== OMR SCAN (OpenCV.js) ===================
+function startOMRScan() {
+  if (!cvReady) return;
+  scanInterval = setInterval(() => {
+    const video = document.getElementById('cameraFeed');
+    const canvas = document.getElementById('overlayCanvas');
+    if (!video || video.readyState < 2) return;
+    const ctx = canvas.getContext('2d');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    try {
+      const src = cv.imread(canvas);
+      const gray = new cv.Mat();
+      const blurred = new cv.Mat();
+      const circles = new cv.Mat();
+
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+      cv.GaussianBlur(gray, blurred, new cv.Size(9, 9), 2, 2);
+      cv.HoughCircles(blurred, circles, cv.HOUGH_GRADIENT, 1, 20, 100, 30, 10, 40);
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const detectedCircles = [];
+
+      if (circles.cols > 0) {
+        for (let i = 0; i < circles.cols; i++) {
+          const x = circles.data32F[i * 3];
+          const y = circles.data32F[i * 3 + 1];
+          const r = circles.data32F[i * 3 + 2];
+          detectedCircles.push({ x, y, r });
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, 2 * Math.PI);
+          ctx.strokeStyle = '#f72585';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(x, y, 3, 0, 2 * Math.PI);
+          ctx.fillStyle = '#f72585';
+          ctx.fill();
+        }
+        // Display detected circle count as feedback
+        ctx.fillStyle = 'rgba(247,37,133,0.85)';
+        ctx.fillRect(8, 8, 180, 28);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 13px Exo 2, sans-serif';
+        ctx.fillText(`🔵 ${circles.cols} টি বৃত্ত শনাক্ত`, 16, 26);
+      }
+
+      src.delete(); gray.delete(); blurred.delete(); circles.delete();
+    } catch (e) {
+      // CV error silently ignored
+    }
+  }, 500);
+}
+
+// =================== RESULT ===================
+function computeResult() {
+  let correct = 0, wrong = 0, skip = 0;
+  for (let i = 0; i < TOTAL; i++) {
+    if (studentAnswers[i] === null) skip++;
+    else if (studentAnswers[i] === answerKey[i]) correct++;
+    else wrong++;
+  }
+  const pct = Math.round((correct / TOTAL) * 100);
+
+  // Grade calculation
+  let grade = '', msg = '', gpa = '';
+  if (pct >= 80) { grade = 'A+'; gpa = 'GPA 5.00'; msg = '🌟 অসাধারণ! শিক্ষার্থী দুর্দান্ত ফলাফল করেছে'; }
+  else if (pct >= 70) { grade = 'A'; gpa = 'GPA 4.00'; msg = '🎉 চমৎকার! শিক্ষার্থী ভালো ফলাফল করেছে'; }
+  else if (pct >= 60) { grade = 'A-'; gpa = 'GPA 3.50'; msg = '👍 ভালো! আরো একটু পরিশ্রম করলে A+ পাবে'; }
+  else if (pct >= 50) { grade = 'B'; gpa = 'GPA 3.00'; msg = '📚 মোটামুটি। আরো পড়াশোনা প্রয়োজন'; }
+  else if (pct >= 40) { grade = 'C'; gpa = 'GPA 2.00'; msg = '⚠️ পাস হয়েছে। কিন্তু আরো উন্নতি দরকার'; }
+  else { grade = 'F'; gpa = 'ফেল'; msg = '❗ পাস হয়নি। শিক্ষকের সাহায্য নিন'; }
+
+  document.getElementById('resultPct').textContent = pct + '%';
+  document.getElementById('resultGradeSmall').textContent = gpa;
+  document.getElementById('resultGrade').textContent = grade + ' — ' + gpa;
+  document.getElementById('resultMsg').textContent = msg;
+  document.getElementById('resultCircle').style.setProperty('--pct', pct);
+
+  document.getElementById('r-correct').textContent = correct;
+  document.getElementById('r-wrong').textContent = wrong;
+  document.getElementById('r-skip').textContent = skip;
+  document.getElementById('r-total').textContent = TOTAL;
+
+  buildReviewGrid(correct, wrong, skip);
+  stopCamera();
+  showScreen('screen3');
+}
+
+function buildReviewGrid(correct, wrong, skip) {
+  const grid = document.getElementById('reviewGrid');
+  grid.innerHTML = '';
+  for (let i = 0; i < TOTAL; i++) {
+    const div = document.createElement('div');
+    const sa = studentAnswers[i];
+    const ka = answerKey[i];
+    let cls = 'r-item ';
+    let ans = '—';
+    if (sa === null) { cls += 'r-skip'; ans = '—'; }
+    else if (sa === ka) { cls += 'r-correct'; ans = OPTIONS[sa]; }
+    else { cls += 'r-wrong'; ans = OPTIONS[sa]; }
+    div.className = cls;
+    div.innerHTML = `<div class="r-num">${i + 1}</div><div class="r-ans">${ans}</div>`;
+    if (sa !== null && sa !== ka) {
+      div.title = `সঠিক: ${OPTIONS[ka]}`;
+    }
+    grid.appendChild(div);
+  }
+}
+
+// =================== TOAST ===================
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+// =================== SERVICE WORKER (Offline) ===================
+if ('serviceWorker' in navigator) {
+  const swCode = `
+    const CACHE = 'neuron-omr-v1';
+    self.addEventListener('install', e => {
+      e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/'])));
+    });
+    self.addEventListener('fetch', e => {
+      e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+    });
+  `;
+  const blob = new Blob([swCode], {type: 'application/javascript'});
+  navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(() => {});
+}
+
+// =================== INIT ===================
+buildAnswerKeyGrid();
+updateProgress();
+</script>
+</body>
+</html>
